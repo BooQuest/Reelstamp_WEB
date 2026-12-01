@@ -32,10 +32,15 @@ export async function authFetch(input: RequestInfo | URL, init?: RequestInit): P
     init = { ...init, headers };
   }
   const response = await fetch(input, init);
-  if (privateApi && (response.status === 401 || (response.status === 409 &&
-      (await response.clone().json().catch(() => null))?.errorCode === 'AUTH_ACCOUNT_CHANGED'))) {
+  const errorCode = privateApi && [403, 409].includes(response.status)
+    ? (await response.clone().json().catch(() => null))?.errorCode
+    : undefined;
+  if (privateApi && (response.status === 401 || (response.status === 409 && errorCode === 'AUTH_ACCOUNT_CHANGED'))) {
     blockAuthenticatedRequests(true);
     window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+  }
+  if (response.status === 403 && errorCode === 'KAKAO_EMAIL_REQUIRED') {
+    window.dispatchEvent(new Event(AUTH_CHANGED_EVENT));
   }
   return response;
 }

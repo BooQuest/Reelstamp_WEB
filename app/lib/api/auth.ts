@@ -37,6 +37,7 @@ export interface UserInfo {
   provider: AuthProvider;
   providerUserId: string;
   email: string;
+  kakaoEmailRequired?: boolean;
   nickname: string;
   socialNickname: string;
   profileImageUrl: string;

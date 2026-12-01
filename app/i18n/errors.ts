@@ -14,6 +14,7 @@ const messages: Record<string, string> = {
   TEMPLATE_TRANSLATION_NOT_AVAILABLE: '선택한 언어로 제공되지 않는 템플릿입니다.',
   TEMPLATE_NOT_AVAILABLE: '아직 추가 예정인 템플릿입니다.',
   TEMPLATE_LOGIN_REQUIRED: '로그인 시 이용 가능한 기능입니다.',
+  KAKAO_EMAIL_REQUIRED: '이메일을 확인해 주세요',
   PAID_TEMPLATE_REQUIRED: '유료 템플릿은 결제 후 이용할 수 있습니다.',
   INVALID_TOKEN: '로그인이 만료되었습니다. 다시 로그인해 주세요.',
   MISSING_AUTH_TOKEN: '로그인이 만료되었습니다. 다시 로그인해 주세요.',
