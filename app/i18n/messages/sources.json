@@ -1113,5 +1113,15 @@
   "별도 조치 필요": "auth.b1fced258ed9e6",
   "처리 대상 없음": "auth.b1b8c1a79232dc",
   "완료 확인": "auth.b1e4b6ef7f7065",
-  "상태 새로고침": "auth.b1dd2aa2dc7033"
+  "상태 새로고침": "auth.b1dd2aa2dc7033",
+  "소셜 연결 해제": "auth.socialDisconnect",
+  "확인할 수 없음": "auth.statusUnavailable",
+  "소셜 연결을 해제하고 있습니다. 잠시 후 상태를 새로고침해 주세요.": "auth.socialDisconnectPending",
+  "소셜 연결을 해제하고 있습니다. 잠시 후 소셜 계정 설정에서 연결 상태를 확인해 주세요.": "auth.socialDisconnectPendingWithoutReceipt",
+  "소셜 계정 설정에서 Reelstamp 연결을 직접 해제해 주세요.": "auth.socialDisconnectManual",
+  "연결 해제 방법": "auth.socialDisconnectHelp",
+  "새 본인 확인이 필요합니다. Apple 로그인을 다시 시작해 주세요.": "auth.appleReauthenticationRequired",
+  "이전 탈퇴의 소셜 연결 해제가 진행 중입니다. 잠시 후 로그인을 다시 시도해 주세요.": "auth.socialDeletionPendingLogin",
+  "이전 Apple 연결을 해제하고 있습니다. 잠시 후 Apple 로그인을 다시 시도해 주세요.": "auth.appleDeletionPendingLogin",
+  "이전 Apple 탈퇴 상태를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.": "auth.appleDeletionStatusUnavailable"
 }

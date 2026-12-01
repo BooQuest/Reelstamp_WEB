@@ -7,6 +7,7 @@ import { requireTokenInfo } from '@/app/lib/auth/refresh';
 import { errorStatus } from '@/app/lib/auth/server-errors';
 import { getGuestCredential } from '@/app/lib/auth/guest-credential';
 import { getWebApiClient } from '@/app/lib/api/client';
+import { socialDeletionPendingMessage } from '@/app/lib/account-deletion/social';
 import {
   WebApiResponse,
   LoginResponseData,
@@ -127,6 +128,9 @@ export async function loginWithSocialAction(
       { headers: { 'User-Agent': (await headers()).get('user-agent') || 'Unknown' } }
     );
 
+    if (response.status === 409 || response.data.errorCode === 'SOCIAL_DELETION_PENDING') {
+      return { success: false, message: socialDeletionPendingMessage };
+    }
     if (!response.data.success || !response.data.data) {
       throw new Error(response.data.message || '로그인 데이터가 올바르지 않습니다.');
     }
@@ -142,6 +146,10 @@ export async function loginWithSocialAction(
       userInfo: normalizedUserInfo,
     };
   } catch (error: unknown) {
+    const response = toActionError(error).response;
+    if (response?.status === 409 || response?.data?.errorCode === 'SOCIAL_DELETION_PENDING') {
+      return { success: false, message: socialDeletionPendingMessage };
+    }
     return {
       success: false,
       message: getActionErrorMessage(error, '로그인 처리 중 오류가 발생했습니다.'),

@@ -8,6 +8,7 @@ import { DELETION_COOKIE, getDeletionContext, equalDeletionState, deletionErrorC
 import type { DeletionPreview, DeletionProof, DeletionResult, DeletionStarted } from '@/app/lib/account-deletion/types';
 import { clearTokenCookies } from '@/app/lib/auth/token-cookies';
 import { OAUTH_STATE_COOKIE } from '@/app/lib/auth/oauth-state';
+import { socialDeletionStatus } from '@/app/lib/account-deletion/social';
 
 const validUser = (id: number) => Number.isSafeInteger(id) && id > 0;
 const authFailure = { success: false, errorCode: 'RS-ACC-001' } as const;
@@ -63,14 +64,20 @@ export async function deleteAccountAction(userId: number, proof?: DeletionProof)
     const deletionRequestId = await deletionReceiptForUser(userId);
     if (deletionRequestId) data = { ...data, deletionRequestId };
     const response = await api.delete('/api/user/me', { data, timeout: 60_000 });
-    if (response.data?.data?.localStatus === 'ACCEPTED_PENDING')
-      return { success: false, errorCode: 'RS-ACC-003', pending: true, tracked: true };
-    if (!response.data.success || response.data.data?.userDeleted !== true)
+    const deletion = response.data?.data;
+    if (deletion?.localStatus === 'ACCEPTED_PENDING')
+      return { success: false, errorCode: 'RS-ACC-003', pending: true, tracked: Boolean(deletionRequestId) };
+    if (!response.data.success || deletion?.userDeleted !== true)
       return { success: false, errorCode: 'RS-ACC-003' };
+    const social = socialDeletionStatus(deletion);
     const store = await cookies();
     clearTokenCookies(store);
     store.delete(DELETION_COOKIE);
     store.delete(OAUTH_STATE_COOKIE);
-    return { success: true, data: undefined, ...(deletionRequestId ? { tracked: true } : {}) };
+    return {
+      success: true, data: undefined,
+      ...(deletionRequestId ? { tracked: true } : {}),
+      ...(social ? { social } : deletion.socialUnlinked === false ? { socialUnlinked: false } : {}),
+    };
   } catch (error) { return { success: false, errorCode: deletionErrorCode(error) }; }
 }

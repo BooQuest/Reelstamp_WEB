@@ -5,6 +5,7 @@ import { getSafeLoginReturnUrl, LOGIN_HOME_PATH } from './loginRedirect';
 
 export const APPLE_COOKIE = '__Host-reelstamp-apple';
 export const APPLE_HEADERS = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
+export class AppleReauthenticationRequired extends Error {}
 export type AppleProof = { transactionId: string; verifier: string; expires: number; returnUrl: string };
 
 export function appleEnvironment() {
@@ -31,7 +32,9 @@ export async function appleRequest<T>(path: string, body?: unknown, guest?: stri
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20_000),
   });
+  if (response.status === 409) throw new AppleReauthenticationRequired();
   const result = await response.json();
+  if (result?.errorCode === 'APPLE_REAUTH_REQUIRED') throw new AppleReauthenticationRequired();
   if (!response.ok || !result?.success || !result.data) throw new Error('Apple authentication unavailable');
   return result.data as T;
 }

@@ -32,6 +32,17 @@ it('cleans the Apple error flag without consuming another provider callback', as
   await screen.findByText('Apple 로그인을 완료하지 못했습니다. 다시 시도해 주세요.');
   expect(window.location.search).toBe('');expect(fetch).not.toHaveBeenCalled();
 });
+it.each([
+  [409, 'SOCIAL_DELETION_PENDING', '이전 Apple 연결을 해제하고 있습니다. 잠시 후 Apple 로그인을 다시 시도해 주세요.'],
+  [503, 'APPLE_DELETION_STATUS_UNAVAILABLE', '이전 Apple 탈퇴 상태를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.'],
+])('links to the prior Apple withdrawal when start returns %s', async (status, errorCode, message) => {
+  render(<LoginClient appleEnabled />);
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ success: false, errorCode }, { status }));
+  fireEvent.click(screen.getByRole('button', { name: 'Apple로 로그인' }));
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(screen.getByRole('link', { name: '이전 탈퇴 요청 상태 확인' })).toHaveAttribute('href', '/account/delete/status');
+  expect(auth.setUser).not.toHaveBeenCalled();
+});
 it.each(['naver', 'kakao'])('keeps the ordinary %s login exchange and return URL', async provider => {
   const state = `${provider}_nonce.%2Faccount%2Fdelete`;
   sessionStorage.setItem('oauth_state', state); sessionStorage.setItem('oauth_provider', provider.toUpperCase());
@@ -72,6 +83,18 @@ it('leaves the current user and return path available when Google login fails', 
   expect(login).not.toHaveBeenCalled();
   expect(replace).not.toHaveBeenCalled();
   expect(sessionStorage.getItem('reelstamp:login-return-url')).toBe('/my-projects');
+});
+it('asks the user to retry Google login after an earlier withdrawal finishes disconnecting', async () => {
+  const state = 'google_nonce.%2Fmy-projects';
+  sessionStorage.setItem('oauth_state', state);
+  sessionStorage.setItem('oauth_provider', 'GOOGLE');
+  window.history.replaceState({}, '', `/login?code=fixture-code&state=${encodeURIComponent(state)}`);
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ success: false, errorCode: 'SOCIAL_DELETION_PENDING' }, { status: 409 }));
+  render(<LoginClient />);
+  await screen.findByText('이전 탈퇴의 소셜 연결 해제가 진행 중입니다. 잠시 후 로그인을 다시 시도해 주세요.');
+  expect(auth.setUser).not.toHaveBeenCalled();
+  expect(login).not.toHaveBeenCalled();
+  expect(replace).not.toHaveBeenCalled();
 });
 
 it('rejects unexpected authorization destinations from the start route', async () => {
@@ -118,4 +141,19 @@ it('shows the completion notice on /login and removes its query marker', async (
   expect(await screen.findByRole('status')).toHaveTextContent('탈퇴가 완료되었습니다');
   expect(window.location.pathname).toBe('/login'); expect(window.location.search).toBe('');
   expect(login).not.toHaveBeenCalled();
+});
+it('shows official provider guidance after local account deletion without a receipt', async () => {
+  window.history.replaceState({}, '', '/login?accountDeleted=1&socialProvider=KAKAO&socialStatus=ACTION_REQUIRED');
+  render(<LoginClient />);
+  expect(await screen.findByRole('status')).toHaveTextContent('회원정보 삭제가 완료되었습니다.');
+  expect(screen.getByRole('link', { name: '연결 해제 방법' })).toHaveAttribute('href', 'https://privacy.kakao.com/privacy');
+  expect(screen.queryByText('탈퇴가 완료되었습니다')).toBeNull();
+  expect(window.location.search).toBe('');
+});
+it('prompts the user to restart a stale Apple sign-in and clears the error flag', async () => {
+  window.history.replaceState({}, '', '/login?appleError=reauth');
+  render(<LoginClient appleEnabled />);
+  expect(await screen.findByText('새 본인 확인이 필요합니다. Apple 로그인을 다시 시작해 주세요.')).toBeVisible();
+  expect(window.location.search).toBe('');
+  expect(fetch).not.toHaveBeenCalled();
 });

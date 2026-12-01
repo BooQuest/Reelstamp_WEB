@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers';
-import type { NextRequest } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
+import { socialDeletionPendingMessage } from '@/app/lib/account-deletion/social';
 import { normalizeUserInfo, type LoginResponseData, type WebApiResponse } from '@/app/lib/api/auth';
 import { googleWebConfig } from '@/app/lib/auth/google-web-config';
 import { validateOAuthExchange } from '@/app/lib/auth/oauth-state';
@@ -58,11 +59,17 @@ export async function POST(request: NextRequest) {
       },
       body: JSON.stringify({ idToken, nonce }),
     });
+    const result = response.status === 409 ? null : await response.json().catch(() => null) as WebApiResponse<LoginResponseData> | null;
+    if (response.status === 409 || result?.errorCode === 'SOCIAL_DELETION_PENDING') {
+      return NextResponse.json({ success: false, errorCode: 'SOCIAL_DELETION_PENDING', message: socialDeletionPendingMessage }, {
+        status: 409, headers: { 'Cache-Control': 'no-store' },
+      });
+    }
     if (!response.ok) {
       throw new AuthRequestError(response.status, 'GOOGLE_LOGIN_FAILED', 'Google 로그인에 실패했습니다.');
     }
-    const { success, data } = await response.json() as WebApiResponse<LoginResponseData>;
-    if (!success || !data?.userInfo) throw unavailableAuth();
+    if (!result?.success || !result.data?.userInfo) throw unavailableAuth();
+    const { data } = result;
     const { id, userId, providerUserId, email, nickname, socialNickname, profileImageUrl, role } = data.userInfo;
     const userInfo = normalizeUserInfo({ id, userId, providerUserId, email, nickname, socialNickname, profileImageUrl, role }, 'GOOGLE');
     if (!Number.isSafeInteger(userInfo.id) || userInfo.id <= 0) throw unavailableAuth();

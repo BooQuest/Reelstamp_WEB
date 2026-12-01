@@ -4,6 +4,7 @@ import { useUiText } from '@/app/i18n/LocaleProvider';
 
 import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { loginAsGuestAction, loginWithSocialAction } from '@/app/actions/auth';
@@ -11,6 +12,8 @@ import { useAuth } from '@/app/components/providers/AuthProvider';
 import LoadingOverlay from '@/app/components/ui/LoadingOverlay';
 import type { SocialAuthProvider, UserInfo } from '@/app/lib/api/auth';
 import DeletionCallback from '@/app/account/delete/DeletionCallback';
+import SocialDeletionGuidance from '@/app/account/delete/SocialDeletionGuidance';
+import { appleDeletionPendingMessage, appleDeletionStatusUnavailableMessage, appleReauthenticationMessage, socialDeletionFromParams, socialDeletionPendingMessage, type SocialDeletionStatus } from '@/app/lib/account-deletion/social';
 import {
   buildLoginOauthState,
   clearStoredLoginReturnUrl,
@@ -72,6 +75,7 @@ export default function LoginClient({ accountDeletionCallback = false, appleEnab
   const [isLoadingGuest, setIsLoadingGuest] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deletionCompleted, setDeletionCompleted] = useState(false);
+  const [deletedSocial, setDeletedSocial] = useState<SocialDeletionStatus>();
   const handledLoginCallback = useRef(false);
   const [loadingText, setLoadingText] = useState('로그인 중...');
   const [isProcessing, setIsProcessing] = useState(false);
@@ -102,12 +106,14 @@ export default function LoginClient({ accountDeletionCallback = false, appleEnab
   useEffect(() => {
     if (accountDeletionCallback || handledLoginCallback.current) return;
     const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.get('appleError') === '1') {
-      setError('Apple 로그인을 완료하지 못했습니다. 다시 시도해 주세요.');
+    const appleError = urlParams.get('appleError');
+    if (appleError === '1' || appleError === 'reauth') {
+      setError(appleError === 'reauth' ? appleReauthenticationMessage : 'Apple 로그인을 완료하지 못했습니다. 다시 시도해 주세요.');
       window.history.replaceState({}, '', '/login');
     }
     if (urlParams.get('accountDeleted') === '1') {
       setDeletionCompleted(true);
+      setDeletedSocial(socialDeletionFromParams(urlParams));
       window.history.replaceState({}, '', '/login');
     }
     const code = urlParams.get('code');
@@ -240,7 +246,10 @@ export default function LoginClient({ accountDeletionCallback = false, appleEnab
         body: JSON.stringify({ code, state, redirectUri }),
       });
 
-      const data = await response.json() as { success: boolean; message?: string; userInfo?: UserInfo };
+      const data = await response.json() as { success: boolean; message?: string; userInfo?: UserInfo; errorCode?: string };
+      if (response.status === 409 || data.errorCode === 'SOCIAL_DELETION_PENDING') {
+        throw new Error(socialDeletionPendingMessage);
+      }
       if (!response.ok || !data.success || !data.userInfo) {
         throw new Error(data.message || '구글 로그인을 완료하지 못했습니다.');
       }
@@ -408,6 +417,11 @@ export default function LoginClient({ accountDeletionCallback = false, appleEnab
         body: JSON.stringify({ returnUrl: getStoredLoginReturnUrl() }),
       });
       const result = await response.json();
+      if (result.errorCode === 'SOCIAL_DELETION_PENDING' || result.errorCode === 'APPLE_DELETION_STATUS_UNAVAILABLE') {
+        setError(result.errorCode === 'SOCIAL_DELETION_PENDING' ? appleDeletionPendingMessage : appleDeletionStatusUnavailableMessage);
+        setIsLoadingApple(false);
+        return;
+      }
       if (!response.ok || !result.authorizationUrl) throw new Error();
       const url = new URL(result.authorizationUrl);
       if (url.origin !== 'https://appleid.apple.com' || url.pathname !== '/auth/authorize') throw new Error();
@@ -466,7 +480,10 @@ export default function LoginClient({ accountDeletionCallback = false, appleEnab
       </div>
 
       <div className="w-full max-w-md space-y-8 relative z-10">
-        {deletionCompleted && <p role="status" className="rounded-xl bg-green-50 p-4 text-center text-sm text-green-800">{t('탈퇴가 완료되었습니다')}</p>}
+        {deletionCompleted && <div role="status" className="rounded-xl bg-green-50 p-4 text-center text-sm text-green-800">
+          <p>{t(deletedSocial ? '회원정보 삭제가 완료되었습니다.' : '탈퇴가 완료되었습니다')}</p>
+          {deletedSocial && <SocialDeletionGuidance social={deletedSocial} hasReceipt={false} />}
+        </div>}
         {/* 로그인 처리 중이 아닐 때만 실제 콘텐츠 노출 (깜빡임 방지) */}
         {!showOverlay ? (
           <>
@@ -637,7 +654,11 @@ export default function LoginClient({ accountDeletionCallback = false, appleEnab
             )}
 
             {error && !isGuestStep && (
-              <p className="text-center text-red-500 text-sm mt-4 font-medium">{t(error)}</p>
+              <div className="text-center text-red-500 text-sm mt-4 font-medium">
+                <p>{t(error)}</p>
+                {(error === appleDeletionPendingMessage || error === appleDeletionStatusUnavailableMessage) &&
+                  <Link href="/account/delete/status" className="underline">{t('이전 탈퇴 요청 상태 확인')}</Link>}
+              </div>
             )}
           </>
         ) : (
