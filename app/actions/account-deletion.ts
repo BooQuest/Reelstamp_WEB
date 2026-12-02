@@ -6,7 +6,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { getMutableServerApiClient } from '@/app/lib/api/server-client';
 import { DELETION_COOKIE, getDeletionContext, equalDeletionState, deletionErrorCode } from '@/app/lib/account-deletion/server';
 import type { DeletionPreview, DeletionProof, DeletionResult, DeletionStarted } from '@/app/lib/account-deletion/types';
-import { clearTokenCookies } from '@/app/lib/auth/token-cookies';
+import { clearLoginTokenCookies } from '@/app/lib/auth/token-cookies';
 import { OAUTH_STATE_COOKIE } from '@/app/lib/auth/oauth-state';
 import { socialDeletionStatus } from '@/app/lib/account-deletion/social';
 
@@ -71,7 +71,7 @@ export async function deleteAccountAction(userId: number, proof?: DeletionProof)
       return { success: false, errorCode: 'RS-ACC-003' };
     const social = socialDeletionStatus(deletion);
     const store = await cookies();
-    clearTokenCookies(store);
+    clearLoginTokenCookies(store);
     store.delete(DELETION_COOKIE);
     store.delete(OAUTH_STATE_COOKIE);
     return {

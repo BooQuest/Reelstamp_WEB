@@ -1,32 +1,39 @@
 import { englishEnabled, LOCALE_COOKIE, resolveLocale } from '@/app/i18n/config';
 import { NextRequest, NextResponse } from 'next/server';
 import { refreshTokens } from '@/app/lib/auth/refresh';
-import { clearTokenCookies, saveTokenCookies, shouldRefreshAccessToken } from '@/app/lib/auth/token-cookies';
+import { clearTokenCookies, readTokenCookies, saveTokenCookies, shouldRefreshAccessToken, tokenCookieNames } from '@/app/lib/auth/token-cookies';
 import { requireSameOrigin, authRouteError } from '@/app/lib/auth/route-helpers';
 import { errorStatus } from '@/app/lib/auth/server-errors';
+import { ACCOUNT_SWITCH_STATE } from '@/app/lib/auth/account-switch';
 
 export async function proxy(request: NextRequest) {
+  if (request.method === 'GET' && request.nextUrl.pathname === '/login' &&
+      ACCOUNT_SWITCH_STATE.test(request.nextUrl.searchParams.get('state') ?? '')) {
+    // The same registered callback URL serves switching without loading page analytics.
+    return NextResponse.rewrite(new URL('/api/auth/account-switch/callback', request.url));
+  }
   if (request.nextUrl.pathname === '/account/delete/status' ||
       request.nextUrl.pathname === '/account/kakao-email/callback') return NextResponse.next();
+  const { accessToken, refreshToken } = readTokenCookies(request.cookies);
   if (request.nextUrl.pathname.startsWith('/api/')) {
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) &&
-        (request.cookies.has('accessToken') || request.cookies.has('refreshToken'))) {
+        (accessToken || refreshToken)) {
       try { requireSameOrigin(request); } catch (error) { return authRouteError(error); }
     }
     return NextResponse.next();
   }
   // Route Handlers / Server Actions own their response cookies. No rotation on logout or callbacks.
   if (!['GET', 'HEAD'].includes(request.method) || request.headers.has('next-action')) return NextResponse.next();
-  const refreshToken = request.cookies.get('refreshToken')?.value;
-  if (!refreshToken || !shouldRefreshAccessToken(request.cookies.get('accessToken')?.value)) return NextResponse.next();
+  if (!refreshToken || !shouldRefreshAccessToken(accessToken)) return NextResponse.next();
+  const names = tokenCookieNames(request.cookies);
   try {
     const info = await refreshTokens(refreshToken);
-    request.cookies.set('accessToken', info.accessToken);
-    request.cookies.set('refreshToken', info.refreshToken);
+    request.cookies.set(names[0], info.accessToken);
+    request.cookies.set(names[1], info.refreshToken);
     const headers = new Headers(request.headers);
     headers.set('cookie', request.cookies.toString());
     const response = NextResponse.next({ request: { headers } });
-    saveTokenCookies(response.cookies, info);
+    saveTokenCookies(response.cookies, info, names);
     response.headers.set('Cache-Control', 'private, no-store');
     return response;
   } catch (error) {
@@ -36,12 +43,12 @@ export async function proxy(request: NextRequest) {
         status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '5' },
       });
     }
-    request.cookies.delete('accessToken');
-    request.cookies.delete('refreshToken');
+    request.cookies.delete(names[0]);
+    request.cookies.delete(names[1]);
     const headers = new Headers(request.headers);
     headers.set('cookie', request.cookies.toString());
     const response = NextResponse.next({ request: { headers } });
-    clearTokenCookies(response.cookies);
+    clearTokenCookies(response.cookies, names);
     return response;
   }
 }

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/app/components/providers/AuthProvider';
+import AccountSwitchButton from '@/app/components/account/AccountSwitchButton';
 import { useUiText } from '@/app/i18n/LocaleProvider';
 import { AUTH_EXPIRED_EVENT } from '@/app/lib/auth/browser-session';
 import { isKakaoEmailGateExempt, KAKAO_EMAIL_RESULT_PARAM } from '@/app/lib/auth/kakao-email';
@@ -20,13 +21,21 @@ export default function KakaoEmailGate({ children, fallback }: { children: React
   if (!isAuthenticated || user?.kakaoEmailRequired !== true || isKakaoEmailGateExempt(pathname)) {
     return children;
   }
-  return fallback === undefined ? <EmailPrompt key={user.id} userId={user.id} logout={logout} /> : fallback;
+  return fallback === undefined ? (
+    <EmailPrompt key={user.id} userId={user.id} logout={logout}
+      switchAvailable={user.provider === 'KAKAO' && user.accountSwitchAvailable === true} />
+  ) : fallback;
 }
 
-function EmailPrompt({ userId, logout }: { userId: number; logout: () => Promise<void> }) {
+function EmailPrompt({ userId, logout, switchAvailable }: {
+  userId: number;
+  logout: () => Promise<void>;
+  switchAvailable: boolean;
+}) {
   const t = useUiText();
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [isSwitching, setIsSwitching] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const pending = useRef(false);
   const mounted = useRef(false);
@@ -97,14 +106,16 @@ function EmailPrompt({ userId, logout }: { userId: number; logout: () => Promise
       <p className="mt-3 text-sm leading-6 text-gray-600">
         {t('아래 버튼을 눌러 카카오계정의 이메일을 지금 쓰는 릴스탬프 계정에 연결해 주세요. 카카오계정에 이메일이 없다면 카카오에 먼저 등록해야 하며, 동의한 경우에만 릴스탬프에 전달돼요.')}
       </p>
-      <button type="button" disabled={busy} onClick={() => void confirmEmail()}
+      <button type="button" disabled={busy || isSwitching} onClick={() => void confirmEmail()}
         className="mt-6 w-full rounded-xl bg-[#FEE500] px-4 py-3 text-sm font-semibold text-gray-900 disabled:opacity-60">
         {t(busy ? '확인 중...' : '카카오로 이메일 확인하기')}
       </button>
+      {switchAvailable &&
+        <AccountSwitchButton className="mt-3" userId={userId} provider="KAKAO" disabled={busy} onBusyChange={setIsSwitching} />}
       {message && <p role="status" className="mt-3 text-sm leading-6 text-red-700">{t(message)}</p>}
       <nav className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-gray-600">
         <a className="underline" href="https://pf.kakao.com/_Bbyxon" target="_blank" rel="noopener noreferrer">{t('고객센터')}</a>
-        <button type="button" disabled={busy} onClick={() => void signOut()} className="underline disabled:opacity-60">
+        <button type="button" disabled={busy || isSwitching} onClick={() => void signOut()} className="underline disabled:opacity-60">
           {t('로그아웃')}
         </button>
       </nav>

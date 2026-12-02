@@ -4,7 +4,8 @@ import { useUiText } from '@/app/i18n/LocaleProvider';
 
 import { useEffect, useRef, useState } from 'react';
 import type { UserInfo } from '@/app/lib/api/auth';
-import { AUTH_CHANGED_EVENT, AUTH_EXPIRED_EVENT, blockAuthenticatedRequests } from '@/app/lib/auth/browser-session';
+import { ACCOUNT_SWITCHED_MESSAGE, AUTH_CHANNEL } from '@/app/lib/auth/account-switch';
+import { AUTH_CHANGED_EVENT, AUTH_EXPIRED_EVENT, blockAuthenticatedRequests, reloadSwitchedAccount, withBrowserAuthLock } from '@/app/lib/auth/browser-session';
 
 interface Props {
   user: UserInfo | null;
@@ -22,6 +23,7 @@ export default function SessionRecovery({ user, onVerified, onExpired }: Props) 
   state.current = { user, onVerified, onExpired };
   const expiryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pending = useRef<Promise<void> | null>(null);
+  const revision = useRef(0);
 
   function expire() {
     if (!state.current.user) return;
@@ -34,18 +36,25 @@ export default function SessionRecovery({ user, onVerified, onExpired }: Props) 
 
   async function verify() {
     if (pending.current) return pending.current;
+    const requestedRevision = revision.current;
     pending.current = (async () => {
       setChecking(true);
       try {
-        const response = await fetch('/api/auth/session', { cache: 'no-store' });
+        const response = await withBrowserAuthLock(() => fetch('/api/auth/session', { cache: 'no-store' }));
+        if (requestedRevision !== revision.current) return;
         if (response.status === 401) { expire(); return; }
         if (!response.ok) { setMessage('연결이 원활하지 않습니다. 잠시 후 다시 확인해 주세요.'); return; }
         const { data } = await response.json();
+        if (requestedRevision !== revision.current) return;
         if (!data?.userInfo?.id) throw new Error('Invalid session response');
         const previousId = expectedUser.current ?? state.current.user?.id;
         if (previousId && data.userInfo.id !== previousId) {
           // A login action may have completed while this earlier read was in flight.
           if (window.location.pathname === '/login' || window.location.pathname === '/auth/complete') return;
+          if (data.accountSwitched === true) {
+            reloadSwitchedAccount();
+            return;
+          }
           expectedUser.current = previousId;
           state.current.onExpired();
           setMessage('작업을 이어가려면 이전에 사용하던 계정으로 로그인해 주세요.');
@@ -62,7 +71,9 @@ export default function SessionRecovery({ user, onVerified, onExpired }: Props) 
         const delay = Date.parse(data.refreshTokenExpiresAt) - Date.now();
         // Absolute expiry is independent of activity; the Backend remains authoritative.
         if (Number.isFinite(delay)) expiryTimer.current = setTimeout(() => { void verify(); }, Math.max(1000, delay + 250));
-      } catch { setMessage('연결이 원활하지 않습니다. 잠시 후 다시 확인해 주세요.'); }
+      } catch {
+        if (requestedRevision === revision.current) setMessage('연결이 원활하지 않습니다. 잠시 후 다시 확인해 주세요.');
+      }
       finally { setChecking(false); pending.current = null; }
     })();
     return pending.current;
@@ -71,17 +82,29 @@ export default function SessionRecovery({ user, onVerified, onExpired }: Props) 
   useEffect(() => {
     const changed = () => { void verify(); };
     const lost = () => { expire(); };
-    const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('reelstamp-auth') : null;
-    if (channel) channel.onmessage = changed;
+    const resumed = (event: PageTransitionEvent) => { if (event.persisted) changed(); };
+    const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(AUTH_CHANNEL) : null;
+    if (channel) channel.onmessage = (message) => {
+      if (message.data === ACCOUNT_SWITCHED_MESSAGE) {
+        revision.current += 1;
+        blockAuthenticatedRequests(true);
+        if (pending.current) void pending.current.then(changed);
+        else changed();
+      } else {
+        changed();
+      }
+    };
     window.addEventListener(AUTH_EXPIRED_EVENT, lost);
     window.addEventListener(AUTH_CHANGED_EVENT, changed);
     window.addEventListener('focus', changed);
+    window.addEventListener('pageshow', resumed);
     void verify();
     return () => {
       channel?.close();
       window.removeEventListener(AUTH_EXPIRED_EVENT, lost);
       window.removeEventListener(AUTH_CHANGED_EVENT, changed);
       window.removeEventListener('focus', changed);
+      window.removeEventListener('pageshow', resumed);
       if (expiryTimer.current) clearTimeout(expiryTimer.current);
       blockAuthenticatedRequests(false);
     };

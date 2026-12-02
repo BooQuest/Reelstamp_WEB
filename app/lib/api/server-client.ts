@@ -5,7 +5,7 @@ import axios, { type AxiosInstance } from 'axios';
 import { cookies, headers } from 'next/headers';
 import { API_CONFIG } from '@/app/lib/constants/api';
 import { refreshTokens } from '@/app/lib/auth/refresh';
-import { clearTokenCookies, saveTokenCookies, shouldRefreshAccessToken } from '@/app/lib/auth/token-cookies';
+import { clearTokenCookies, readTokenCookies, saveTokenCookies, shouldRefreshAccessToken, tokenCookieNames } from '@/app/lib/auth/token-cookies';
 import { errorStatus, expiredAuth } from '@/app/lib/auth/server-errors';
 
 /** Rendering uses this read-only client; cookie-writing contexts opt in explicitly. */
@@ -24,19 +24,19 @@ async function createClient(mutable: boolean, options: { retryAuthentication?: b
   const requestHeaders = mutable ? await headers() : null;
   const expectedUser = options.expectedUserId?.toString() ?? requestHeaders?.get('x-reelstamp-user');
   const editToken = requestHeaders?.get('x-reelstamp-edit-token');
-  let accessToken = store.get('accessToken')?.value;
-  let refreshToken = store.get('refreshToken')?.value;
+  const tokenNames = tokenCookieNames(store);
+  let { accessToken, refreshToken } = readTokenCookies(store, tokenNames);
   let pendingRefresh: Promise<void> | undefined;
 
   const refresh = () => pendingRefresh ??= (async () => {
     if (!mutable || !refreshToken) throw expiredAuth();
     try {
       const info = await refreshTokens(refreshToken);
-      saveTokenCookies(store, info);
+      saveTokenCookies(store, info, tokenNames);
       accessToken = info.accessToken;
       refreshToken = info.refreshToken;
     } catch (error) {
-      if (errorStatus(error) === 401) clearTokenCookies(store);
+      if (errorStatus(error) === 401) clearTokenCookies(store, tokenNames);
       throw error;
     }
   })().finally(() => { pendingRefresh = undefined; });

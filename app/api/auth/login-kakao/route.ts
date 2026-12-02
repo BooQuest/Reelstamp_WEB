@@ -1,7 +1,7 @@
 // 카카오 로그인 Route Handler: Spring API 호출 후 httpOnly 쿠키에 토큰 저장
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { saveTokenCookies } from '@/app/lib/auth/token-cookies';
+import { saveLoginTokenCookies } from '@/app/lib/auth/token-cookies';
 import { requireTokenInfo } from '@/app/lib/auth/refresh';
 import { requireSameOrigin } from '@/app/lib/auth/route-helpers';
 import { getGuestCredential } from '@/app/lib/auth/guest-credential';
@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
     const { tokenInfo, userInfo } = response.data.data;
     const normalizedUserInfo = normalizeUserInfo(userInfo, 'KAKAO');
 
-    saveTokenCookies(cookieStore, requireTokenInfo(tokenInfo));
+    saveLoginTokenCookies(cookieStore, requireTokenInfo(tokenInfo), cookieStore);
 
     return NextResponse.json({
       success: true,

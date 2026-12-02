@@ -8,6 +8,8 @@ import { User, Mail, LogOut } from 'lucide-react';
 import { useAuth } from '@/app/components/providers/AuthProvider';
 import CouponRegistration from './components/CouponRegistration';
 import LoginSessions from './components/LoginSessions';
+import AccountSwitchButton from '@/app/components/account/AccountSwitchButton';
+import { isAccountSwitchProvider } from '@/app/lib/auth/account-switch';
 import AccountPeriod from './components/AccountPeriod';
 import type { CouponAvailability, CouponResult, EntitlementSummary } from '@/app/lib/coupons/types';
 import { buildLoginReturnHref } from '@/app/lib/auth/loginRedirect';
@@ -22,7 +24,7 @@ interface AccountSettingsClientProps {
 export default function AccountSettingsClient({ initialUser, initialEntitlements, initialCouponAvailability }: AccountSettingsClientProps) {
   const t = useUiText();
   const router = useRouter();
-  const { user, logout, refreshSubscription } = useAuth();
+  const { user, isAuthenticated, logout, refreshSubscription } = useAuth();
   const [registered, setRegistered] = useState<{ initial: EntitlementSummary | null; summary: EntitlementSummary } | null>(null);
   const entitlements = registered?.initial === initialEntitlements ? registered.summary : initialEntitlements;
   const handleRegistered = (result: CouponResult) => {
@@ -31,6 +33,7 @@ export default function AccountSettingsClient({ initialUser, initialEntitlements
     router.refresh();
   };
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [isSwitching, setIsSwitching] = useState(false);
 
   const displayUser = user ?? initialUser;
   const isGuestUser = Boolean(displayUser.guest || displayUser.provider === 'GUEST');
@@ -80,12 +83,19 @@ export default function AccountSettingsClient({ initialUser, initialEntitlements
         <LoginSessions />
 
         {/* Actions */}
-        <div className="space-y-3 mb-20">
+        <div className="space-y-3">
           <CouponRegistration initialAvailability={initialCouponAvailability} isGuest={isGuestUser}
             onLogin={() => router.push(buildLoginReturnHref('/account-settings'))} onRegistered={handleRegistered} />
+        </div>
+        <section aria-labelledby="account-management-title" className="mt-6 mb-20 space-y-3">
+          <h2 id="account-management-title" className="text-lg font-bold text-gray-900">{t("계정 관리")}</h2>
+          {isAuthenticated && user?.accountSwitchAvailable === true && !isGuestUser && isAccountSwitchProvider(user.provider) && (
+            <AccountSwitchButton key={user.id} menuItem userId={user.id} provider={user.provider}
+              disabled={isLoggingOut} onBusyChange={setIsSwitching} />
+          )}
           <button
             onClick={handleLogout}
-            disabled={isLoggingOut}
+            disabled={isLoggingOut || isSwitching}
             className="w-full bg-white rounded-2xl p-4 shadow-sm border border-gray-100 flex items-center gap-3 hover:bg-gray-50 transition-all disabled:opacity-50"
           >
             <LogOut className="w-5 h-5 text-gray-700" />
@@ -97,7 +107,7 @@ export default function AccountSettingsClient({ initialUser, initialEntitlements
           <button onClick={() => router.push('/account/delete')} className="w-full text-center py-2">
             <span className="text-xs text-gray-400 hover:text-gray-600 transition-all">{t("회원 탈퇴")}</span>
           </button>
-        </div>
+        </section>
       </div>
     </div>
   );

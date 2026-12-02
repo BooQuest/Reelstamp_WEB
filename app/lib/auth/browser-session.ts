@@ -1,5 +1,7 @@
 'use client';
 
+import { AUTH_CHANNEL, BROWSER_AUTH_LOCK } from './account-switch';
+
 export const AUTH_EXPIRED_EVENT = 'reelstamp:auth-expired';
 export const AUTH_CHANGED_EVENT = 'reelstamp:auth-changed';
 let expectedUserId: number | null = null;
@@ -7,10 +9,19 @@ export function bindAuthenticatedUser(id: number | null) { expectedUserId = id; 
 let requestsBlocked = false;
 export function blockAuthenticatedRequests(blocked: boolean) { requestsBlocked = blocked; }
 
+export async function withBrowserAuthLock<T>(operation: () => Promise<T>): Promise<T> {
+  return navigator.locks ? await navigator.locks.request(BROWSER_AUTH_LOCK, operation) : operation();
+}
+
+export function reloadSwitchedAccount() {
+  blockAuthenticatedRequests(true);
+  window.location.replace('/profile');
+}
+
 export function notifyAuthChanged() {
   window.dispatchEvent(new Event(AUTH_CHANGED_EVENT));
   if (typeof BroadcastChannel !== 'undefined') {
-    const channel = new BroadcastChannel('reelstamp-auth');
+    const channel = new BroadcastChannel(AUTH_CHANNEL);
     channel.postMessage('changed');
     channel.close();
   }

@@ -1,7 +1,7 @@
 import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
 import type { TokenInfo } from '@/app/lib/api/auth';
-import { saveTokenCookies } from '@/app/lib/auth/token-cookies';
+import { saveLoginTokenCookies } from '@/app/lib/auth/token-cookies';
 import { APPLE_COOKIE, APPLE_HEADERS, AppleReauthenticationRequired, appleEnvironment, appleRequest, parseAppleProof } from '@/app/lib/auth/apple';
 
 export const dynamic = 'force-dynamic';
@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
     const result = await appleRequest<{ tokenInfo: TokenInfo }>('exchange', {
       transactionId: proof.transactionId, code, codeVerifier: proof.verifier,
     });
-    saveTokenCookies(store, result.tokenInfo);
+    saveLoginTokenCookies(store, result.tokenInfo, store);
     destination = proof.returnUrl;
   } catch (error) {
     if (error instanceof AppleReauthenticationRequired) destination = '/login?appleError=reauth';

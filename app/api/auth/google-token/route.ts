@@ -7,7 +7,7 @@ import { validateOAuthExchange } from '@/app/lib/auth/oauth-state';
 import { requireTokenInfo } from '@/app/lib/auth/refresh';
 import { authJson, authRouteError, readAuthRequestBody } from '@/app/lib/auth/route-helpers';
 import { AuthRequestError, unavailableAuth } from '@/app/lib/auth/server-errors';
-import { saveTokenCookies } from '@/app/lib/auth/token-cookies';
+import { readTokenCookies, saveLoginTokenCookies } from '@/app/lib/auth/token-cookies';
 import { API_CONFIG } from '@/app/lib/constants/api';
 
 export async function POST(request: NextRequest) {
@@ -45,7 +45,8 @@ export async function POST(request: NextRequest) {
 
     const store = await cookies();
     // Backend checks if this credential belongs to a guest after verifying the Google identity.
-    const priorCredential = store.get('refreshToken')?.value || store.get('accessToken')?.value;
+    const { refreshToken, accessToken } = readTokenCookies(store);
+    const priorCredential = refreshToken || accessToken;
     const response = await fetch(`${API_CONFIG.WEB_BASE_URL}/api/auth/google/web/login`, {
       method: 'POST',
       redirect: 'error',
@@ -70,11 +71,13 @@ export async function POST(request: NextRequest) {
     }
     if (!result?.success || !result.data?.userInfo) throw unavailableAuth();
     const { data } = result;
-    const { id, userId, providerUserId, email, nickname, socialNickname, profileImageUrl, role } = data.userInfo;
-    const userInfo = normalizeUserInfo({ id, userId, providerUserId, email, nickname, socialNickname, profileImageUrl, role }, 'GOOGLE');
+    const { id, userId, providerUserId, email, nickname, socialNickname, profileImageUrl, role, accountSwitchAvailable } = data.userInfo;
+    const userInfo = normalizeUserInfo({
+      id, userId, providerUserId, email, nickname, socialNickname, profileImageUrl, role, accountSwitchAvailable,
+    }, 'GOOGLE');
     if (!Number.isSafeInteger(userInfo.id) || userInfo.id <= 0) throw unavailableAuth();
 
-    saveTokenCookies(store, requireTokenInfo(data.tokenInfo));
+    saveLoginTokenCookies(store, requireTokenInfo(data.tokenInfo), store);
     return authJson({ success: true, message: '로그인 성공', userInfo });
   } catch (error: unknown) {
     return authRouteError(error);

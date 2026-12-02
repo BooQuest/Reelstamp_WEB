@@ -70,7 +70,9 @@ it.each([
   }
 });
 it('exchanges server-to-server, writes existing session cookies and immediately redirects to a clean URL',async()=>{
-  mocks.get.mockReturnValue({value:JSON.stringify({transactionId:id,verifier:'v'.repeat(43),expires:Date.now()+60_000,returnUrl:'/my-page'})});
+  mocks.get.mockImplementation((name: string) => name === APPLE_COOKIE
+    ? { value: JSON.stringify({ transactionId: id, verifier: 'v'.repeat(43), expires: Date.now() + 60_000, returnUrl: '/my-page' }) }
+    : undefined);
   const fetch=vi.fn().mockResolvedValue(Response.json({success:true,data:{tokenInfo:{accessToken:'access-secret',refreshToken:'refresh-secret',accessTokenExpiresAt:new Date(Date.now()+60_000).toISOString(),refreshTokenExpiresAt:new Date(Date.now()+3600_000).toISOString()}}}));vi.stubGlobal('fetch',fetch);
   const response=await GET(new NextRequest(web+`/api/auth/apple/complete?transactionId=${id}&code=${'c'.repeat(43)}`));
   expect(response.status).toBe(303);expect(response.headers.get('location')).toBe(web+'/my-page');

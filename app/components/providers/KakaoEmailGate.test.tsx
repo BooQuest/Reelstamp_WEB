@@ -8,15 +8,19 @@ const { useAuth, usePathname } = vi.hoisted(() => ({ useAuth: vi.fn(), usePathna
 vi.mock('./AuthProvider', () => ({ useAuth }));
 vi.mock('next/navigation', () => ({ usePathname, useRouter: () => ({ refresh: vi.fn() }) }));
 
-const needEmail = { id: 7, provider: 'KAKAO', kakaoEmailRequired: true } as UserInfo;
+const needEmail = { id: 7, provider: 'KAKAO', kakaoEmailRequired: true, accountSwitchAvailable: true } as UserInfo;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: { request: (_name: string, run: () => unknown) => run() },
+  });
   window.history.replaceState({}, '', '/reels-maker?id=20');
   useAuth.mockReturnValue({ isAuthenticated: true, user: needEmail });
   usePathname.mockReturnValue('/reels-maker');
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); Reflect.deleteProperty(navigator, 'locks'); vi.unstubAllGlobals(); });
 
 function view(locale: 'ko' | 'en' = 'ko') {
   return <LocaleProvider initialLocale={locale} enabled>
@@ -28,6 +32,7 @@ it('blocks an authenticated account needing email and restores the route once th
   const { rerender } = render(view('en'));
   expect(screen.getByRole('heading', { name: 'Email is required' })).toHaveFocus();
   expect(screen.getByRole('button', { name: 'Verify email with Kakao' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Sign in with a different Kakao Account' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'product action' })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Help centre' })).toHaveAttribute('href', 'https://pf.kakao.com/_Bbyxon');
   expect(screen.getAllByRole('link')).toHaveLength(1);
@@ -35,6 +40,31 @@ it('blocks an authenticated account needing email and restores the route once th
   useAuth.mockReturnValue({ isAuthenticated: true, user: { ...needEmail, kakaoEmailRequired: false } });
   rerender(view('en'));
   expect(screen.getByRole('button', { name: 'product action' })).toBeInTheDocument();
+});
+
+it('starts sign-in for a different Kakao account and preserves the current gate on a failed start', async () => {
+  const network = vi.fn().mockResolvedValue(new Response(null, { status: 503 }));
+  vi.stubGlobal('fetch', network);
+  render(view());
+  fireEvent.click(screen.getByRole('button', { name: '다른 카카오계정으로 로그인' }));
+  expect(network).toHaveBeenCalledWith('/api/auth/account-switch/start', expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ userId: 7, provider: 'KAKAO', returnPath: '/reels-maker?id=20' }),
+  }));
+  expect(screen.getByRole('button', { name: '카카오로 이메일 확인하기' })).toBeDisabled();
+  await waitFor(() => expect(screen.getByRole('button', { name: '카카오로 이메일 확인하기' })).toBeEnabled());
+  expect(screen.getByRole('status')).toHaveTextContent('계정 전환을 완료하지 못했어요.');
+});
+
+it('leaves account switching hidden when unavailable and restores the current gate on cancellation', () => {
+  useAuth.mockReturnValue({ isAuthenticated: true, user: { ...needEmail, accountSwitchAvailable: undefined } });
+  const { rerender } = render(view());
+  expect(screen.queryByRole('button', { name: '다른 카카오계정으로 로그인' })).not.toBeInTheDocument();
+  window.history.replaceState({}, '', '/reels-maker?id=20&accountSwitchResult=canceled');
+  useAuth.mockReturnValue({ isAuthenticated: true, user: needEmail });
+  rerender(view());
+  expect(screen.getByRole('status')).toHaveTextContent('계정 전환을 취소했어요.');
+  expect(screen.getByRole('button', { name: '카카오로 이메일 확인하기' })).toBeEnabled();
+  expect(window.location.search).toBe('?id=20');
 });
 
 it.each(['/notice', '/account/delete', '/account/delete/status', '/account-settings'])(
