@@ -39,7 +39,7 @@ it('sends server PKCE and keeps its verifier in an HttpOnly cookie, separate fro
 it('forwards code only to the Backend and clears auth cookies even if unlink was best-effort', async () => {
   await startDeletionReauthenticationAction(7);
   const context = JSON.parse(values.get(DELETION_COOKIE)!);
-  expect(await deleteAccountAction(7, proof)).toEqual({ success: true, data: undefined });
+  expect(await deleteAccountAction(7, proof)).toEqual({ success: true, data: undefined, socialUnlinked: false });
   expect(api.delete).toHaveBeenCalledExactlyOnceWith('/api/user/me', {
     data: { ...proof, codeVerifier: context.codeVerifier }, timeout: 60_000,
   });
@@ -51,6 +51,15 @@ it('deletes Kakao, Guest or Apple without a reauthentication body', async () => 
   await deleteAccountAction(7);
   expect(api.delete).toHaveBeenCalledWith('/api/user/me', { data: undefined, timeout: 60_000 });
   expect(api.post).not.toHaveBeenCalled();
+});
+it('returns the provider unlink status separately from local account deletion', async () => {
+  api.delete.mockResolvedValue({ data: { success: true, data: {
+    userDeleted: true, provider: 'APPLE', socialStatus: 'PENDING', socialUnlinked: false,
+  } } });
+  expect(await deleteAccountAction(7)).toEqual({
+    success: true, data: undefined, social: { provider: 'APPLE', status: 'PENDING' },
+  });
+  expect(values.has('accessToken')).toBe(false);
 });
 it.each(['user', 'state', 'transaction', 'expiry', 'code', 'missing'] as const)('rejects invalid %s before DELETE and preserves credentials', async invalid => {
   await startDeletionReauthenticationAction(7);

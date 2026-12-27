@@ -71,6 +71,20 @@ it.each([['NAVER', '네이버'], ['GOOGLE', '구글']] as const)('%s starts reau
   await waitFor(() => expect(navigate).toHaveBeenCalledWith(started.authorizationUrl));
   expect(start).toHaveBeenCalledExactlyOnceWith(7); expect(remove).not.toHaveBeenCalled();
 });
+it('preserves the provider when an untracked older deletion needs manual unlinking', async () => {
+  remove.mockResolvedValue({ success: true, data: undefined, socialUnlinked: false });
+  mount(); await confirm();
+  await waitFor(() => expect(done).toHaveBeenCalledExactlyOnceWith({ provider: 'KAKAO', status: 'ACTION_REQUIRED' }));
+  expect(auth.completeAccountDeletion).toHaveBeenCalledOnce();
+});
+it('keeps the member signed in after withdrawal acceptance without a receipt', async () => {
+  remove.mockResolvedValue({ success: false, errorCode: 'RS-ACC-003', pending: true, tracked: false });
+  mount(); await confirm();
+  expect(await screen.findByRole('status')).toHaveTextContent('회원정보는 아직 삭제되지 않았습니다.');
+  expect(screen.queryByRole('button', { name: '카카오 연결 해제 후 탈퇴' })).toBeNull();
+  expect(auth.completeAccountDeletion).not.toHaveBeenCalled();
+  expect(done).not.toHaveBeenCalled();
+});
 it('automatically deletes once on reauth return in StrictMode without another click or preview wait', async () => {
   auth.user!.provider = 'GOOGLE'; rememberDeletionConfirmation(7, started);
   acceptDeletionCallback(new URLSearchParams({ state: 'state', code: 'code' }));

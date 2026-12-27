@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireSameOrigin } from '@/app/lib/auth/route-helpers';
 import { getGuestCredential } from '@/app/lib/auth/guest-credential';
 import { APPLE_COOKIE, APPLE_HEADERS, appleEnvironment, appleRequest, appleWebEnabled, createAppleProof } from '@/app/lib/auth/apple';
+import { appleDeletionLoginBlock } from '@/app/actions/deletion-status';
 
 export async function POST(request: NextRequest) {
   try {
@@ -11,6 +12,10 @@ export async function POST(request: NextRequest) {
     const { webOrigin } = appleEnvironment();
     if (request.headers.get('origin') !== webOrigin) return NextResponse.json({ success: false }, { status: 403, headers: APPLE_HEADERS });
     const body = await request.json();
+    const block = await appleDeletionLoginBlock();
+    if (block) return NextResponse.json({ success: false, errorCode: block }, {
+      status: block === 'SOCIAL_DELETION_PENDING' ? 409 : 503, headers: APPLE_HEADERS,
+    });
     const proof = createAppleProof(body.returnUrl);
     const guest = await getGuestCredential();
     const started = await appleRequest<{ transactionId: string; authorizationUrl: string }>('start', {

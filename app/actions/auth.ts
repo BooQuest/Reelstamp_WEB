@@ -2,11 +2,12 @@
 'use server';
 
 import { cookies, headers } from 'next/headers';
-import { saveTokenCookies, clearTokenCookies } from '@/app/lib/auth/token-cookies';
+import { clearLoginTokenCookies, readTokenCookies, saveLoginTokenCookies } from '@/app/lib/auth/token-cookies';
 import { requireTokenInfo } from '@/app/lib/auth/refresh';
 import { errorStatus } from '@/app/lib/auth/server-errors';
 import { getGuestCredential } from '@/app/lib/auth/guest-credential';
 import { getWebApiClient } from '@/app/lib/api/client';
+import { socialDeletionPendingMessage } from '@/app/lib/account-deletion/social';
 import {
   WebApiResponse,
   LoginResponseData,
@@ -127,6 +128,9 @@ export async function loginWithSocialAction(
       { headers: { 'User-Agent': (await headers()).get('user-agent') || 'Unknown' } }
     );
 
+    if (response.status === 409 || response.data.errorCode === 'SOCIAL_DELETION_PENDING') {
+      return { success: false, message: socialDeletionPendingMessage };
+    }
     if (!response.data.success || !response.data.data) {
       throw new Error(response.data.message || '로그인 데이터가 올바르지 않습니다.');
     }
@@ -134,7 +138,7 @@ export async function loginWithSocialAction(
     const { tokenInfo, userInfo } = response.data.data;
     const normalizedUserInfo = normalizeUserInfo(userInfo, provider);
     
-    saveTokenCookies(cookieStore, requireTokenInfo(tokenInfo));
+    saveLoginTokenCookies(cookieStore, requireTokenInfo(tokenInfo), cookieStore);
 
     return {
       success: true,
@@ -142,6 +146,10 @@ export async function loginWithSocialAction(
       userInfo: normalizedUserInfo,
     };
   } catch (error: unknown) {
+    const response = toActionError(error).response;
+    if (response?.status === 409 || response?.data?.errorCode === 'SOCIAL_DELETION_PENDING') {
+      return { success: false, message: socialDeletionPendingMessage };
+    }
     return {
       success: false,
       message: getActionErrorMessage(error, '로그인 처리 중 오류가 발생했습니다.'),
@@ -170,7 +178,7 @@ export async function loginAsGuestAction(
     const normalizedUserInfo = normalizeUserInfo(userInfo, 'GUEST');
     const cookieStore = await cookies();
 
-    saveTokenCookies(cookieStore, requireTokenInfo(tokenInfo));
+    saveLoginTokenCookies(cookieStore, requireTokenInfo(tokenInfo), cookieStore);
 
     return {
       success: true,
@@ -204,7 +212,7 @@ export async function loginWithKakaoAction(
 export async function logoutAction(): Promise<{ success: boolean; message: string }> {
   try {
     const cookieStore = await cookies();
-    const refreshToken = cookieStore.get('refreshToken')?.value;
+    const { accessToken, refreshToken } = readTokenCookies(cookieStore);
 
     // Spring API에 로그아웃 요청
     if (refreshToken) {
@@ -219,7 +227,7 @@ export async function logoutAction(): Promise<{ success: boolean; message: strin
       }
     }
 
-    if (!refreshToken && cookieStore.get('accessToken')?.value) {
+    if (!refreshToken && accessToken) {
       const { getMutableServerApiClient } = await import('@/app/lib/api/server-client');
       try {
         const api = await getMutableServerApiClient();
@@ -228,7 +236,7 @@ export async function logoutAction(): Promise<{ success: boolean; message: strin
       } catch (error) { if (errorStatus(error) !== 401) throw error; }
     }
     // 쿠키에서 토큰 제거
-    clearTokenCookies(cookieStore);
+    clearLoginTokenCookies(cookieStore);
     
     return { success: true, message: '로그아웃 완료' };
   } catch {

@@ -1,12 +1,13 @@
 import { cookies } from 'next/headers';
-import type { NextRequest } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
+import { socialDeletionPendingMessage } from '@/app/lib/account-deletion/social';
 import { normalizeUserInfo, type LoginResponseData, type WebApiResponse } from '@/app/lib/api/auth';
 import { googleWebConfig } from '@/app/lib/auth/google-web-config';
 import { validateOAuthExchange } from '@/app/lib/auth/oauth-state';
 import { requireTokenInfo } from '@/app/lib/auth/refresh';
 import { authJson, authRouteError, readAuthRequestBody } from '@/app/lib/auth/route-helpers';
 import { AuthRequestError, unavailableAuth } from '@/app/lib/auth/server-errors';
-import { saveTokenCookies } from '@/app/lib/auth/token-cookies';
+import { readTokenCookies, saveLoginTokenCookies } from '@/app/lib/auth/token-cookies';
 import { API_CONFIG } from '@/app/lib/constants/api';
 
 export async function POST(request: NextRequest) {
@@ -44,7 +45,8 @@ export async function POST(request: NextRequest) {
 
     const store = await cookies();
     // Backend checks if this credential belongs to a guest after verifying the Google identity.
-    const priorCredential = store.get('refreshToken')?.value || store.get('accessToken')?.value;
+    const { refreshToken, accessToken } = readTokenCookies(store);
+    const priorCredential = refreshToken || accessToken;
     const response = await fetch(`${API_CONFIG.WEB_BASE_URL}/api/auth/google/web/login`, {
       method: 'POST',
       redirect: 'error',
@@ -58,16 +60,24 @@ export async function POST(request: NextRequest) {
       },
       body: JSON.stringify({ idToken, nonce }),
     });
+    const result = response.status === 409 ? null : await response.json().catch(() => null) as WebApiResponse<LoginResponseData> | null;
+    if (response.status === 409 || result?.errorCode === 'SOCIAL_DELETION_PENDING') {
+      return NextResponse.json({ success: false, errorCode: 'SOCIAL_DELETION_PENDING', message: socialDeletionPendingMessage }, {
+        status: 409, headers: { 'Cache-Control': 'no-store' },
+      });
+    }
     if (!response.ok) {
       throw new AuthRequestError(response.status, 'GOOGLE_LOGIN_FAILED', 'Google 로그인에 실패했습니다.');
     }
-    const { success, data } = await response.json() as WebApiResponse<LoginResponseData>;
-    if (!success || !data?.userInfo) throw unavailableAuth();
-    const { id, userId, providerUserId, email, nickname, socialNickname, profileImageUrl, role } = data.userInfo;
-    const userInfo = normalizeUserInfo({ id, userId, providerUserId, email, nickname, socialNickname, profileImageUrl, role }, 'GOOGLE');
+    if (!result?.success || !result.data?.userInfo) throw unavailableAuth();
+    const { data } = result;
+    const { id, userId, providerUserId, email, nickname, socialNickname, profileImageUrl, role, accountSwitchAvailable } = data.userInfo;
+    const userInfo = normalizeUserInfo({
+      id, userId, providerUserId, email, nickname, socialNickname, profileImageUrl, role, accountSwitchAvailable,
+    }, 'GOOGLE');
     if (!Number.isSafeInteger(userInfo.id) || userInfo.id <= 0) throw unavailableAuth();
 
-    saveTokenCookies(store, requireTokenInfo(data.tokenInfo));
+    saveLoginTokenCookies(store, requireTokenInfo(data.tokenInfo), store);
     return authJson({ success: true, message: '로그인 성공', userInfo });
   } catch (error: unknown) {
     return authRouteError(error);

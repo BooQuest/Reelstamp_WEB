@@ -32,6 +32,15 @@ it('does not bypass failed preparation on a current server', async () => {
   await expect(prepareDeletionAction(7)).rejects.toThrow();
   expect(store.set).not.toHaveBeenCalled();
 });
+it('returns to the existing receipt after a duplicate withdrawal confirmation', async () => {
+  await prepareDeletionAction(7);
+  const error = new AxiosError('pending');
+  error.response = { status: 409, data: { errorCode: 'SOCIAL_DELETION_PENDING' } } as typeof error.response;
+  api.post.mockRejectedValue(error);
+  expect(await prepareDeletionAction(7)).toBe('PENDING');
+  expect(await deletionReceiptForUser(7)).toBe('request');
+  await expect(prepareDeletionAction(8)).rejects.toThrow('Deletion account mismatch');
+});
 it('supports only explicit old-server absence, not arbitrary HTTP failures', async () => {
   const error = new AxiosError('absent');
   error.response = { status: 404 } as typeof error.response;

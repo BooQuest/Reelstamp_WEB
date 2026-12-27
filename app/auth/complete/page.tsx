@@ -3,12 +3,12 @@ import { useUiText } from '@/app/i18n/LocaleProvider';
 
 import { useState, useEffect } from 'react';
 import { logoutAction } from '@/app/actions/auth';
-import { notifyAuthChanged } from '@/app/lib/auth/browser-session';
+import { notifyAuthChanged, withBrowserAuthLock } from '@/app/lib/auth/browser-session';
 export default function LoginCompletePage() {
   const t = useUiText();
   const [error, setError] = useState('');
   async function switchAccount() {
-    const result = await logoutAction();
+    const result = await withBrowserAuthLock(() => logoutAction());
     if (!result.success) { setError(result.message); return; }
     notifyAuthChanged();
     window.location.assign('/login?returnUrl=%2Fauth%2Fcomplete');

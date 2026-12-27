@@ -3,7 +3,7 @@ import { useUiText } from '@/app/i18n/LocaleProvider';
 
 
 import { useEffect, useState } from 'react';
-import { notifyAuthChanged } from '@/app/lib/auth/browser-session';
+import { notifyAuthChanged, withBrowserAuthLock } from '@/app/lib/auth/browser-session';
 
 type Session = { sessionId: string; userAgent: string | null; authenticatedAt: string | null;
   lastSeenAt: string; expiresAt: string; current: boolean };
@@ -33,7 +33,10 @@ export default function LoginSessions() {
     if (!window.confirm(t(session ? '이 브라우저에서 로그아웃할까요?' : '현재 브라우저를 포함한 모든 브라우저에서 로그아웃할까요?'))) return;
     setBusy(true); setError('');
     try {
-      const response = await fetch(session ? `/api/auth/sessions/${session.sessionId}` : '/api/auth/logout-all', { method: session ? 'DELETE' : 'POST' });
+      const response = await withBrowserAuthLock(() => fetch(
+        session ? `/api/auth/sessions/${session.sessionId}` : '/api/auth/logout-all',
+        { method: session ? 'DELETE' : 'POST' },
+      ));
       if (!response.ok) throw new Error();
       notifyAuthChanged();
       if (!session || session.current) window.location.assign('/login');

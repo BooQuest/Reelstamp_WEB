@@ -2,10 +2,17 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, fireEvent, cleanup } from '@testing-library/react';
 import SessionRecovery from './SessionRecovery';
 import type { UserInfo } from '@/app/lib/api/auth';
-import { authFetch, blockAuthenticatedRequests } from '@/app/lib/auth/browser-session';
+import { ACCOUNT_SWITCHED_MESSAGE } from '@/app/lib/auth/account-switch';
+import { authFetch, blockAuthenticatedRequests, reloadSwitchedAccount } from '@/app/lib/auth/browser-session';
+vi.mock('@/app/lib/auth/browser-session', async importOriginal => ({
+  ...await importOriginal<typeof import('@/app/lib/auth/browser-session')>(),
+  reloadSwitchedAccount: vi.fn(),
+}));
 const user = { id: 1, provider: 'GOOGLE' } as UserInfo;
-const response = (id: number) => new Response(JSON.stringify({ data: { userInfo: { ...user, id }, refreshTokenExpiresAt: new Date(Date.now()+100000).toISOString() } }));
-beforeEach(() => { vi.stubGlobal('BroadcastChannel', undefined); blockAuthenticatedRequests(false); });
+const response = (id: number, accountSwitched = false) => new Response(JSON.stringify({
+  data: { userInfo: { ...user, id }, accountSwitched, refreshTokenExpiresAt: new Date(Date.now() + 100_000).toISOString() },
+}));
+beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal('BroadcastChannel', undefined); blockAuthenticatedRequests(false); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 it('retains the original account and blocks edits when another tab switches accounts', async () => {
   const verified=vi.fn(); const expired=vi.fn();
@@ -15,6 +22,33 @@ it('retains the original account and blocks edits when another tab switches acco
   expect(verified).not.toHaveBeenCalled();
   expect((await authFetch('/api/reels-maker/sessions/10/draft',{method:'PUT'})).status).toBe(401);
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+it('reloads an explicitly switched account when its tab missed the broadcast', async () => {
+  const expired = vi.fn();
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(2, true)));
+  render(<SessionRecovery user={user} onVerified={vi.fn()} onExpired={expired} />);
+  await waitFor(() => expect(reloadSwitchedAccount).toHaveBeenCalledOnce());
+  expect(expired).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+it('ignores a pending result from the old account when the switch broadcast arrives', async () => {
+  let channel: { onmessage?: (event: { data: string }) => void };
+  vi.stubGlobal('BroadcastChannel', class {
+    constructor() { channel = this; }
+    onmessage?: (event: { data: string }) => void;
+    close() {}
+  });
+  let finishOld!: (value: Response) => void;
+  const oldResponse = new Promise<Response>(resolve => { finishOld = resolve; });
+  const network = vi.fn().mockReturnValueOnce(oldResponse).mockResolvedValue(response(2, true));
+  vi.stubGlobal('fetch', network);
+  const verified = vi.fn();
+  render(<SessionRecovery user={user} onVerified={verified} onExpired={vi.fn()} />);
+  await waitFor(() => expect(network).toHaveBeenCalledOnce());
+  channel!.onmessage?.({ data: ACCOUNT_SWITCHED_MESSAGE });
+  finishOld(response(1));
+  await waitFor(() => expect(reloadSwitchedAccount).toHaveBeenCalledOnce());
+  expect(verified).not.toHaveBeenCalled();
 });
 it('requires server confirmation of the same account before resuming', async () => {
   const verified=vi.fn();

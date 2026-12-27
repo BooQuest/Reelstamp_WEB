@@ -64,8 +64,8 @@ export default function ProfileClient({ initialUser, initialStats }: ProfileClie
           </div>
 
           <div className="flex items-center gap-3 text-gray-600">
-            <Mail className="w-5 h-5" />
-            <span className="text-sm">{displayEmail}</span>
+            <Mail className="w-5 h-5 shrink-0" />
+            <span className="min-w-0 break-words text-sm">{displayEmail}</span>
           </div>
         </div>
 

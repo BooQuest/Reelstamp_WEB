@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { getCurrentUser, type WebApiResponse } from '@/app/lib/api/auth';
 import { buildLoginReturnHref } from '@/app/lib/auth/loginRedirect';
+import { ACCOUNT_SWITCH_RESULT } from '@/app/lib/auth/account-switch';
 import { getServerApiClient } from '@/app/lib/api/server-client';
 import ProfileClient from './ProfileClient';
 
@@ -84,11 +85,16 @@ async function getProfileStats(): Promise<ProfileStats> {
   };
 }
 
-export default async function ProfilePage() {
+export default async function ProfilePage({ searchParams }: PageProps<'/profile'>) {
   const user = await getCurrentUser();
 
   if (!user) {
     redirect(buildLoginReturnHref('/profile'));
+  }
+  // A callback with no saved return path arrives here. Show its result beside the switch button.
+  const switchResult = (await searchParams)[ACCOUNT_SWITCH_RESULT];
+  if (!user.kakaoEmailRequired && user.accountSwitchAvailable && (switchResult === 'failed' || switchResult === 'canceled')) {
+    redirect(`/account-settings?${ACCOUNT_SWITCH_RESULT}=${switchResult}`);
   }
 
   let stats = EMPTY_PROFILE_STATS;

@@ -1,3 +1,4 @@
+import { readTokenCookies } from '@/app/lib/auth/token-cookies';
 
 export type SocialAuthProvider = 'KAKAO' | 'NAVER' | 'GOOGLE' | 'APPLE';
 export type AuthProvider = SocialAuthProvider | 'GUEST';
@@ -37,6 +38,8 @@ export interface UserInfo {
   provider: AuthProvider;
   providerUserId: string;
   email: string;
+  kakaoEmailRequired?: boolean;
+  accountSwitchAvailable?: boolean;
   nickname: string;
   socialNickname: string;
   profileImageUrl: string;
@@ -148,8 +151,7 @@ export async function getCurrentUser(mutable = false): Promise<UserInfo | null> 
     // 쿠키 확인
     const { cookies } = await import('next/headers');
     const cookieStore = await cookies();
-    const accessToken = cookieStore.get('accessToken')?.value;
-    const refreshToken = cookieStore.get('refreshToken')?.value;
+    const { accessToken, refreshToken } = readTokenCookies(cookieStore);
     
     // access token과 refresh token이 모두 없으면 null 반환
     if (!accessToken && !refreshToken) {

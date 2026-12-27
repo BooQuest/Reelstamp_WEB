@@ -14,6 +14,7 @@ import GuestNoticeToast from "@/app/components/ui/GuestNoticeToast";
 import OnboardingPopups from "@/app/components/onboarding/OnboardingPopups";
 import QueryProvider from "@/app/providers/QueryProvider";
 import { AuthProvider } from "@/app/components/providers/AuthProvider";
+import KakaoEmailGate from "@/app/components/providers/KakaoEmailGate";
 import { getCurrentUser } from "@/app/lib/api/auth";
 
 // Geist Sans 폰트 설정: 기본 sans-serif 폰트
@@ -82,13 +83,13 @@ export default async function RootLayout({
             <div className="min-h-full flex flex-col bg-gradient-to-br from-pink-50/20 via-white to-orange-50/20">
               <Header />
               <main className="flex-1 w-full">
-                {children}
+                <KakaoEmailGate>{children}</KakaoEmailGate>
               </main>
               <Footer />
             </div>
             <AppToast />
             <GuestNoticeToast />
-            <OnboardingPopups />
+            <KakaoEmailGate fallback={null}><OnboardingPopups /></KakaoEmailGate>
           </AuthProvider>
         </QueryProvider>
         </LocaleProvider>

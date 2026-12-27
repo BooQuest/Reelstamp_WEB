@@ -1,5 +1,7 @@
 'use client';
 
+import { socialDeletionStatus } from '@/app/lib/account-deletion/social';
+
 import Link from 'next/link';
 import { prepareDeletionAction } from '@/app/actions/deletion-status';
 import { useEffect, useRef, useState } from 'react';
@@ -18,6 +20,7 @@ export default function AccountDeletionClient() {
   const [preview, setPreview] = useState<DeletionPreview | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [pendingWithoutReceiptUserId, setPendingWithoutReceiptUserId] = useState<number>();
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState<DeletionErrorCode | null>(null);
   const initializedUser = useRef<number | null>(null);
@@ -26,7 +29,15 @@ export default function AccountDeletionClient() {
   currentUserId.current = user?.id;
 
   async function finish(result: DeletionResult) {
-    if (!result.success && result.pending) { window.location.assign('/account/delete/status'); return; }
+    if (!result.success && result.pending) {
+      if (result.tracked) window.location.assign('/account/delete/status');
+      else {
+        setPendingWithoutReceiptUserId(user?.id);
+        setBusy(false);
+        executing.current = false;
+      }
+      return;
+    }
     if (result.success) {
       completeAccountDeletion();
       await queryClient.cancelQueries();
@@ -34,7 +45,8 @@ export default function AccountDeletionClient() {
       clearDeletedAccountBrowserState();
       // A full navigation discards the Router cache and all editor memory.
       if (result.tracked) window.location.replace('/account/delete/status');
-      else navigateAfterAccountDeletion();
+      else navigateAfterAccountDeletion(result.social ??
+        socialDeletionStatus({ provider: user?.provider, socialUnlinked: result.socialUnlinked }));
     } else {
       setError(result.errorCode);
       setBusy(false);
@@ -88,7 +100,10 @@ export default function AccountDeletionClient() {
     setError(null);
     try {
       clearDeletionFlow();
-      await prepareDeletionAction(user.id);
+      if (await prepareDeletionAction(user.id, user.provider) === 'PENDING') {
+        window.location.assign('/account/delete/status');
+        return;
+      }
       if (user.provider === 'NAVER' || user.provider === 'GOOGLE') {
         const result = await startDeletionReauthenticationAction(user.id);
         if (!result.success) { await finish(result); return; }
@@ -122,7 +137,8 @@ export default function AccountDeletionClient() {
         <p className="text-sm text-gray-600">{t('탈퇴할 계정으로 로그인해 주세요. 로그인 후 이 페이지로 돌아옵니다.')}</p>
         <Link href={buildLoginReturnHref('/account/delete')} className="block rounded-xl bg-gray-900 p-3 text-center font-semibold text-white">{t('로그인')}</Link>
       </div> : <>
-        {busy ? <p role="status" className="rounded-xl bg-gray-50 p-4 text-sm">{t('탈퇴 요청을 처리하고 있습니다. 잠시 기다려 주세요.')}</p> : <>
+        {pendingWithoutReceiptUserId === user.id ? <p role="status" className="rounded-xl bg-gray-50 p-4 text-sm">{t('탈퇴 요청을 접수했습니다. 회원정보는 아직 삭제되지 않았습니다.')}</p>
+          : busy ? <p role="status" className="rounded-xl bg-gray-50 p-4 text-sm">{t('탈퇴 요청을 처리하고 있습니다. 잠시 기다려 주세요.')}</p> : <>
           {loading ? <p role="status">{t('이용권 정보를 확인하고 있습니다...')}</p> : preview && <div className="space-y-4">
             {passes.length > 0 && <div className="rounded-xl bg-amber-50 p-4 text-sm leading-6 text-amber-950">
               <p>{t.format('남은 이용권이 있습니다. 만료일: {expiresAt}.', { expiresAt: date(passes.reduce((latest, pass) => Date.parse(pass.expiresAt) > Date.parse(latest) ? pass.expiresAt : latest, passes[0].expiresAt)) })}</p>

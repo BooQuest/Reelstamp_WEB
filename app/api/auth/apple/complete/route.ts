@@ -1,8 +1,8 @@
 import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
 import type { TokenInfo } from '@/app/lib/api/auth';
-import { saveTokenCookies } from '@/app/lib/auth/token-cookies';
-import { APPLE_COOKIE, APPLE_HEADERS, appleEnvironment, appleRequest, parseAppleProof } from '@/app/lib/auth/apple';
+import { saveLoginTokenCookies } from '@/app/lib/auth/token-cookies';
+import { APPLE_COOKIE, APPLE_HEADERS, AppleReauthenticationRequired, appleEnvironment, appleRequest, parseAppleProof } from '@/app/lib/auth/apple';
 
 export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
@@ -17,9 +17,11 @@ export async function GET(request: NextRequest) {
     const result = await appleRequest<{ tokenInfo: TokenInfo }>('exchange', {
       transactionId: proof.transactionId, code, codeVerifier: proof.verifier,
     });
-    saveTokenCookies(store, result.tokenInfo);
+    saveLoginTokenCookies(store, result.tokenInfo, store);
     destination = proof.returnUrl;
-  } catch { /* Only the fixed, non-sensitive error flag reaches the login page. */ }
+  } catch (error) {
+    if (error instanceof AppleReauthenticationRequired) destination = '/login?appleError=reauth';
+  }
   store.set(APPLE_COOKIE, '', { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 0 });
   return NextResponse.redirect(new URL(destination, webOrigin), { status: 303, headers: APPLE_HEADERS });
 }

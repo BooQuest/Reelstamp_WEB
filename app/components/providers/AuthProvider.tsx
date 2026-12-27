@@ -5,7 +5,7 @@ import { createContext, useContext, useState, ReactNode, useEffect, useRef } fro
 import { UserInfo, SubscriptionStatusResponse } from '@/app/lib/api/auth';
 import { logoutAction, getSubscriptionStatusAction } from '@/app/actions/auth';
 import SessionRecovery from './SessionRecovery';
-import { notifyAuthChanged, blockAuthenticatedRequests, bindAuthenticatedUser } from '@/app/lib/auth/browser-session';
+import { notifyAuthChanged, blockAuthenticatedRequests, bindAuthenticatedUser, withBrowserAuthLock } from '@/app/lib/auth/browser-session';
 
 interface AuthContextType {
   user: UserInfo | null;
@@ -74,7 +74,7 @@ export function AuthProvider({ children, initialUser }: AuthProviderProps) {
   }, [user]);
 
   const logout = async () => {
-    const result = await logoutAction();
+    const result = await withBrowserAuthLock(() => logoutAction());
     if (!result.success) throw new Error(result.message);
     setUser(null);
     setSessionExpired(false);

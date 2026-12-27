@@ -1,6 +1,7 @@
 'use client';
 
 import type { DeletionErrorCode, DeletionProof, DeletionResult, DeletionStarted } from './types';
+import { socialDeletionCompletionParams, type SocialDeletionStatus } from './social';
 
 const FLOW_KEY = 'reelstamp:account-deletion';
 type Flow = {
@@ -75,7 +76,9 @@ export function clearDeletionFlow() {
 }
 
 export function navigateToDeletionProvider(url: string) { window.location.assign(url); }
-export function navigateAfterAccountDeletion() { window.location.replace('/login?accountDeleted=1'); }
+export function navigateAfterAccountDeletion(social?: SocialDeletionStatus) {
+  window.location.replace(`/login?${socialDeletionCompletionParams(social)}`);
+}
 
 export function clearDeletedAccountBrowserState() {
   // This origin's session storage contains OAuth, checkout and editor capabilities.

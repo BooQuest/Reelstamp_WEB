@@ -32,13 +32,13 @@ describe('cookie-writing contexts', () => {
     expect(store.delete).toHaveBeenCalledTimes(status === 401 ? 2 : 0); expect(adapter).not.toHaveBeenCalled();
   });
   it('does not replay a business mutation following an ambiguous network error', async () => {
-    store.get.mockImplementation(name => ({ value: name === 'accessToken' ? jwt(3600) : 'r' }));
+    store.get.mockImplementation(name => name === 'accessToken' ? { value: jwt(3600) } : name === 'refreshToken' ? { value: 'r' } : undefined);
     const api = await getMutableServerApiClient(); const adapter = vi.fn().mockRejectedValue(new AxiosError('network'));
     api.defaults.adapter = adapter; await expect(api.post('/charge')).rejects.toThrow('network');
     expect(adapter).toHaveBeenCalledTimes(1); expect(refresh).not.toHaveBeenCalled();
   });
   it('accepts a valid short-lived access token while rendering the final seconds', async () => {
-    store.get.mockImplementation(name => ({ value: name === 'accessToken' ? jwt(10) : 'r' }));
+    store.get.mockImplementation(name => name === 'accessToken' ? { value: jwt(10) } : name === 'refreshToken' ? { value: 'r' } : undefined);
     const api = await getServerApiClient(); api.defaults.adapter = async config => ({ data: {}, status: 200, statusText: '', headers: {}, config });
     await api.get('/private'); expect(refresh).not.toHaveBeenCalled();
   });
@@ -46,7 +46,7 @@ describe('cookie-writing contexts', () => {
 
 it('forwards edit capabilities only to maker session APIs', async () => {
   incomingHeaders.values = { 'x-reelstamp-edit-token': 'edit-token' };
-  store.get.mockImplementation(name => ({ value: name === 'accessToken' ? jwt(3600) : 'r' }));
+  store.get.mockImplementation(name => name === 'accessToken' ? { value: jwt(3600) } : name === 'refreshToken' ? { value: 'r' } : undefined);
   const api = await getMutableServerApiClient();
   const adapter = vi.fn(async config => ({ data: {}, status: 200, statusText: '', headers: {}, config }) as AxiosResponse);
   api.defaults.adapter = adapter;
@@ -57,7 +57,7 @@ it('forwards edit capabilities only to maker session APIs', async () => {
 });
 
 it('does not replay deletion on a retryable authentication response and pins the expected account', async () => {
-  store.get.mockImplementation(name => ({ value: name === 'accessToken' ? jwt(3600) : 'r' }));
+  store.get.mockImplementation(name => name === 'accessToken' ? { value: jwt(3600) } : name === 'refreshToken' ? { value: 'r' } : undefined);
   incomingHeaders.values = { 'x-reelstamp-user': 'other' };
   const api = await getMutableServerApiClient({ retryAuthentication: false, expectedUserId: 7 });
   const adapter = vi.fn(async config => {
